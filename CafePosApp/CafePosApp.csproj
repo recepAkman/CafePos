@@ -9,5 +9,7 @@
 
   <ItemGroup>
     <PackageReference Include="Microsoft.Data.Sqlite" Version="8.0.8" />
+    <PackageReference Include="ClosedXML" Version="0.102.4" />
+    <PackageReference Include="QuestPDF" Version="2024.3.0" />
   </ItemGroup>
 </Project>

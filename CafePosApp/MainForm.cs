@@ -1,4 +1,5 @@
 using System.Drawing.Drawing2D;
+using CafePosApp.Controls;
 using CafePosApp.Data;
 using CafePosApp.Models;
 
@@ -10,7 +11,14 @@ public sealed class MainForm : Form
     private readonly FlowLayoutPanel _productPanel;
     private ListView _orderList = null!;
     private readonly TextBox _searchBox;
-    private readonly List<Product> _products;
+    private List<Product> _products = new();
+    private readonly Dictionary<int, OrderLine> _orderLines = new();
+    private int? _selectedTable;
+    private readonly TableLayoutPanel _orderLayout;
+    private readonly Panel _contentHost;
+    private readonly ProductsAdminControl _productsAdminControl;
+    private readonly ReportsControl _reportsControl;
+    private readonly List<Button> _tableButtons = new();
 
     public MainForm()
     {
@@ -19,22 +27,43 @@ public sealed class MainForm : Form
         BackColor = Color.FromArgb(245, 246, 248);
         Font = new Font("Segoe UI", 10F, FontStyle.Regular, GraphicsUnit.Point);
 
-        SqliteDatabase.EnsureSchema();
+        AppDb.EnsureSchema();
 
         var root = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 1,
+            RowCount = 2,
+            BackColor = BackColor
+        };
+        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 52));
+        root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        Controls.Add(root);
+
+        var navPanel = BuildNavigationPanel();
+        root.Controls.Add(navPanel, 0, 0);
+
+        _contentHost = new Panel
+        {
+            Dock = DockStyle.Fill,
+            BackColor = BackColor
+        };
+        root.Controls.Add(_contentHost, 0, 1);
+
+        _orderLayout = new TableLayoutPanel
         {
             Dock = DockStyle.Fill,
             ColumnCount = 1,
             RowCount = 3,
             BackColor = BackColor
         };
-        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 56));
-        root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 80));
-        Controls.Add(root);
+        _orderLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 56));
+        _orderLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        _orderLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 80));
+        _contentHost.Controls.Add(_orderLayout);
 
         var searchPanel = BuildSearchPanel();
-        root.Controls.Add(searchPanel, 0, 0);
+        _orderLayout.Controls.Add(searchPanel, 0, 0);
 
         var contentPanel = new TableLayoutPanel
         {
@@ -45,7 +74,7 @@ public sealed class MainForm : Form
         contentPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 220));
         contentPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         contentPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 320));
-        root.Controls.Add(contentPanel, 0, 1);
+        _orderLayout.Controls.Add(contentPanel, 0, 1);
 
         _tablePanel = BuildTablePanel();
         contentPanel.Controls.Add(_tablePanel, 0, 0);
@@ -57,10 +86,81 @@ public sealed class MainForm : Form
         contentPanel.Controls.Add(orderPanel, 2, 0);
 
         var paymentPanel = BuildPaymentPanel();
-        root.Controls.Add(paymentPanel, 0, 2);
+        _orderLayout.Controls.Add(paymentPanel, 0, 2);
 
-        _products = BuildSampleProducts();
-        RenderProducts(_products);
+        _productsAdminControl = new ProductsAdminControl();
+        _productsAdminControl.Visible = false;
+        _productsAdminControl.ProductsChanged += (_, _) => LoadProducts();
+        _contentHost.Controls.Add(_productsAdminControl);
+
+        _reportsControl = new ReportsControl
+        {
+            Visible = false
+        };
+        _contentHost.Controls.Add(_reportsControl);
+
+        LoadProducts();
+    }
+
+    private Panel BuildNavigationPanel()
+    {
+        var panel = new Panel
+        {
+            Dock = DockStyle.Fill,
+            Padding = new Padding(24, 8, 24, 8),
+            BackColor = Color.White
+        };
+
+        var navButtons = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Left,
+            AutoSize = true,
+            FlowDirection = FlowDirection.LeftToRight,
+            WrapContents = false
+        };
+
+        var orderButton = BuildNavButton("Sipariş");
+        var settingsButton = BuildNavButton("Ayarlar");
+        var reportsButton = BuildNavButton("Raporlar");
+
+        orderButton.Click += (_, _) => ShowSection(SectionType.Order);
+        settingsButton.Click += (_, _) => ShowSection(SectionType.Settings);
+        reportsButton.Click += (_, _) => ShowSection(SectionType.Reports);
+
+        navButtons.Controls.Add(orderButton);
+        navButtons.Controls.Add(settingsButton);
+        navButtons.Controls.Add(reportsButton);
+
+        panel.Controls.Add(navButtons);
+        return panel;
+    }
+
+    private Button BuildNavButton(string text)
+    {
+        var button = new Button
+        {
+            Text = text,
+            Height = 34,
+            Width = 110,
+            FlatStyle = FlatStyle.Flat,
+            BackColor = Color.FromArgb(237, 242, 247),
+            ForeColor = Color.FromArgb(45, 55, 72),
+            Cursor = Cursors.Hand,
+            Margin = new Padding(0, 0, 12, 0)
+        };
+        button.FlatAppearance.BorderColor = Color.FromArgb(226, 232, 240);
+        return button;
+    }
+
+    private void ShowSection(SectionType section)
+    {
+        _orderLayout.Visible = section == SectionType.Order;
+        _productsAdminControl.Visible = section == SectionType.Settings;
+        _reportsControl.Visible = section == SectionType.Reports;
+        if (section == SectionType.Order)
+        {
+            LoadProducts();
+        }
     }
 
     private Panel BuildSearchPanel()
@@ -127,10 +227,14 @@ public sealed class MainForm : Form
                 FlatStyle = FlatStyle.Flat,
                 BackColor = Color.White,
                 ForeColor = Color.FromArgb(45, 55, 72),
-                Margin = new Padding(4, 0, 4, 10)
+                Margin = new Padding(4, 0, 4, 10),
+                Cursor = Cursors.Hand
             };
             button.FlatAppearance.BorderColor = Color.FromArgb(216, 220, 226);
+            var tableNo = i;
+            button.Click += (_, _) => SelectTable(tableNo, button);
             panel.Controls.Add(button);
+            _tableButtons.Add(button);
         }
 
         return panel;
@@ -208,6 +312,8 @@ public sealed class MainForm : Form
         var cashButton = BuildPaymentButton("Nakit Ödeme", Color.FromArgb(56, 161, 105));
         var cardButton = BuildPaymentButton("Kart Ödeme", Color.FromArgb(66, 153, 225));
         cardButton.Margin = new Padding(12, 0, 0, 0);
+        cashButton.Click += (_, _) => CompletePayment("Nakit");
+        cardButton.Click += (_, _) => CompletePayment("Kart");
 
         buttons.Controls.Add(cashButton);
         buttons.Controls.Add(cardButton);
@@ -225,29 +331,17 @@ public sealed class MainForm : Form
             Width = 180,
             FlatStyle = FlatStyle.Flat,
             BackColor = accentColor,
-            ForeColor = Color.White
+            ForeColor = Color.White,
+            Cursor = Cursors.Hand
         };
         button.FlatAppearance.BorderSize = 0;
         return button;
     }
 
-    private List<Product> BuildSampleProducts()
+    private void LoadProducts()
     {
-        return new List<Product>
-        {
-            new() { Id = 1, Name = "Latte", Price = 95 },
-            new() { Id = 2, Name = "Americano", Price = 80 },
-            new() { Id = 3, Name = "Cappuccino", Price = 90 },
-            new() { Id = 4, Name = "Mocha", Price = 100 },
-            new() { Id = 5, Name = "Soğuk Kahve", Price = 110 },
-            new() { Id = 6, Name = "Cheesecake", Price = 120 },
-            new() { Id = 7, Name = "Brownie", Price = 95 },
-            new() { Id = 8, Name = "Sandviç", Price = 105 },
-            new() { Id = 9, Name = "Limonata", Price = 70 },
-            new() { Id = 10, Name = "Çay", Price = 45 },
-            new() { Id = 11, Name = "Bitki Çayı", Price = 60 },
-            new() { Id = 12, Name = "Su", Price = 25 }
-        };
+        _products = AppDb.GetActiveProducts();
+        ApplySearchFilter();
     }
 
     private void ApplySearchFilter()
@@ -303,9 +397,10 @@ public sealed class MainForm : Form
             BackColor = Color.FromArgb(243, 244, 246),
             SizeMode = PictureBoxSizeMode.Zoom
         };
-        if (!string.IsNullOrWhiteSpace(product.ImagePath) && File.Exists(product.ImagePath))
+        var imagePath = ResolveImagePath(product.ImagePath);
+        if (!string.IsNullOrWhiteSpace(imagePath) && File.Exists(imagePath))
         {
-            image.Image = Image.FromFile(product.ImagePath);
+            image.Image = Image.FromFile(imagePath);
         }
 
         var nameLabel = new Label
@@ -336,7 +431,8 @@ public sealed class MainForm : Form
             Height = 32,
             FlatStyle = FlatStyle.Flat,
             BackColor = Color.FromArgb(99, 102, 241),
-            ForeColor = Color.White
+            ForeColor = Color.White,
+            Cursor = Cursors.Hand
         };
         addButton.FlatAppearance.BorderSize = 0;
         addButton.Click += (_, _) => AddToOrder(product);
@@ -349,27 +445,133 @@ public sealed class MainForm : Form
         return card;
     }
 
-    private void AddToOrder(Product product)
+    private void SelectTable(int tableNo, Button button)
+    {
+        _selectedTable = tableNo;
+        foreach (var tableButton in _tableButtons)
+        {
+            tableButton.BackColor = Color.White;
+            tableButton.ForeColor = Color.FromArgb(45, 55, 72);
+        }
+
+        button.BackColor = Color.FromArgb(99, 102, 241);
+        button.ForeColor = Color.White;
+    }
+
+    private void UpdateOrderListItem(OrderLine line)
     {
         foreach (ListViewItem item in _orderList.Items)
         {
-            if (!string.Equals(item.Text, product.Name, StringComparison.OrdinalIgnoreCase))
+            if (item.Tag is not OrderLine tagLine || tagLine.ProductId != line.ProductId)
             {
                 continue;
             }
 
-            var quantity = int.Parse(item.SubItems[1].Text);
-            quantity++;
-            item.SubItems[1].Text = quantity.ToString();
-            item.SubItems[2].Text = $"{product.Price * quantity:0} ₺";
+            item.SubItems[1].Text = line.Quantity.ToString();
+            item.SubItems[2].Text = $"{line.LineTotal:0} ₺";
+            return;
+        }
+    }
+
+    private void CompletePayment(string paymentType)
+    {
+        if (_selectedTable is null)
+        {
+            ModalDialog.ShowInfo(this, "Masa Seçimi", "Ödeme almak için bir masa seçiniz.");
             return;
         }
 
-        var newItem = new ListViewItem(product.Name);
-        newItem.SubItems.Add("1");
-        newItem.SubItems.Add($"{product.Price:0} ₺");
+        if (_orderLines.Count == 0)
+        {
+            ModalDialog.ShowInfo(this, "Boş Adisyon", "Ödeme almak için ürün ekleyiniz.");
+            return;
+        }
+
+        var total = _orderLines.Values.Sum(line => line.LineTotal);
+        var sale = new Sale
+        {
+            CreatedAt = DateTime.Now,
+            TableNo = _selectedTable.Value,
+            PaymentType = paymentType,
+            Total = total
+        };
+
+        var items = _orderLines.Values.Select(line => new SaleItem
+        {
+            ProductId = line.ProductId,
+            ProductNameSnapshot = line.Name,
+            UnitPriceSnapshot = line.UnitPrice,
+            Qty = line.Quantity,
+            LineTotal = line.LineTotal
+        }).ToList();
+
+        AppDb.AddSale(sale, items);
+        ClearOrder();
+        ModalDialog.ShowInfo(this, "Ödeme Tamamlandı", "Satış kaydı alındı.");
+    }
+
+    private void ClearOrder()
+    {
+        _orderLines.Clear();
+        _orderList.Items.Clear();
+    }
+
+    private static string? ResolveImagePath(string? imagePath)
+    {
+        if (string.IsNullOrWhiteSpace(imagePath))
+        {
+            return null;
+        }
+
+        return Path.IsPathRooted(imagePath)
+            ? imagePath
+            : Path.Combine(AppContext.BaseDirectory, imagePath);
+    }
+
+    private void AddToOrder(Product product)
+    {
+        if (_orderLines.TryGetValue(product.Id, out var line))
+        {
+            line.Quantity += 1;
+            UpdateOrderListItem(line);
+            return;
+        }
+
+        var orderLine = new OrderLine(product.Id, product.Name, product.Price, 1);
+        _orderLines.Add(product.Id, orderLine);
+
+        var newItem = new ListViewItem(product.Name)
+        {
+            Tag = orderLine
+        };
+        newItem.SubItems.Add(orderLine.Quantity.ToString());
+        newItem.SubItems.Add($"{orderLine.LineTotal:0} ₺");
         _orderList.Items.Add(newItem);
     }
+}
+
+public enum SectionType
+{
+    Order,
+    Settings,
+    Reports
+}
+
+internal sealed class OrderLine
+{
+    public OrderLine(int productId, string name, decimal unitPrice, int quantity)
+    {
+        ProductId = productId;
+        Name = name;
+        UnitPrice = unitPrice;
+        Quantity = quantity;
+    }
+
+    public int ProductId { get; }
+    public string Name { get; }
+    public decimal UnitPrice { get; }
+    public int Quantity { get; set; }
+    public decimal LineTotal => UnitPrice * Quantity;
 }
 
 internal static class GraphicsExtensions

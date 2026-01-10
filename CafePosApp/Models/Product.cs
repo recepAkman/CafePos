@@ -2,8 +2,9 @@ namespace CafePosApp.Models;
 
 public sealed class Product
 {
-    public int Id { get; init; }
-    public string Name { get; init; } = string.Empty;
-    public decimal Price { get; init; }
-    public string? ImagePath { get; init; }
+    public int Id { get; set; }
+    public string Name { get; set; } = string.Empty;
+    public decimal Price { get; set; }
+    public string? ImagePath { get; set; }
+    public bool IsActive { get; set; } = true;
 }
